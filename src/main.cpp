@@ -9,6 +9,7 @@
 #include <spdlog/spdlog.h>
 
 #define GLFW_INCLUDE_VULKAN
+#define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
 #include "HelloVulkan_config.h"
