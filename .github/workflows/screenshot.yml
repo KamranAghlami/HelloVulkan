@@ -1,0 +1,106 @@
+name: Render screenshot
+
+# Builds the app, runs it headlessly against a software Vulkan driver
+# (Mesa lavapipe) inside a virtual X display, captures the rendered
+# triangle, and commits the result to docs/screenshot.png.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Needed so the job can push the updated screenshot back to the repo.
+permissions:
+  contents: write
+
+# Never run two screenshot jobs on the same ref at once.
+concurrency:
+  group: screenshot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshot:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Vulkan SDK, software driver, and X tooling
+        run: |
+          set -eux
+          sudo apt-get update
+          # LunarG Vulkan SDK: provides glslc (shader compiler that CMake's
+          # find_package(Vulkan) looks for), the loader, and headers.
+          wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc \
+            | sudo tee /etc/apt/trusted.gpg.d/lunarg.asc > /dev/null
+          sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-noble.list \
+            https://packages.lunarg.com/vulkan/lunarg-vulkan-noble.list
+          sudo apt-get update
+          sudo apt-get install -y \
+            vulkan-sdk \
+            mesa-vulkan-drivers \
+            xvfb x11-utils imagemagick \
+            pkg-config \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+
+      - name: Configure & build (Release)
+        run: |
+          set -eux
+          # Wayland is disabled so we don't need its dev packages; the run
+          # step drives the app through Xvfb (X11) instead.
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGLFW_BUILD_WAYLAND=OFF \
+            -DGLFW_BUILD_X11=ON
+          cmake --build build --parallel
+
+      - name: Run under Xvfb and capture the rendered frame
+        env:
+          DISPLAY: ":99"
+        run: |
+          set -eux
+          # A virtual display sized exactly to the app window (1280x720) so
+          # the whole root screen is the window's rendered content.
+          Xvfb :99 -screen 0 1280x720x24 -nolisten tcp &
+          XVFB_PID=$!
+          # Wait for the X server to accept connections.
+          for _ in $(seq 1 30); do
+            xdpyinfo -display :99 >/dev/null 2>&1 && break
+            sleep 0.5
+          done
+
+          # Show which Vulkan drivers were discovered (lavapipe = software).
+          ls -l /usr/share/vulkan/icd.d/ || true
+          vulkaninfo --summary || true
+
+          # The app renders continuously until its window is closed, so run
+          # it in the background, let it draw a few frames, then snapshot.
+          ./build/HelloVulkan &
+          APP_PID=$!
+          sleep 6
+          if ! kill -0 "$APP_PID" 2>/dev/null; then
+            echo "::error::HelloVulkan exited before a screenshot could be taken"
+            wait "$APP_PID" || true
+            exit 1
+          fi
+
+          mkdir -p docs
+          # -strip + exclude date chunks keeps the PNG byte-identical across
+          # runs when the pixels don't change, so we don't churn commits.
+          import -window root -strip -define png:exclude-chunks=date,time docs/screenshot.png
+
+          kill "$APP_PID" 2>/dev/null || true
+          kill "$XVFB_PID" 2>/dev/null || true
+
+      - name: Commit screenshot if it changed
+        run: |
+          set -eux
+          git add docs/screenshot.png
+          if git diff --cached --quiet; then
+            echo "Screenshot unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # [skip ci] prevents this push from re-triggering the workflow.
+          git commit -m "ci: update rendered screenshot [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
