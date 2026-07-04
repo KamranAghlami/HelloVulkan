@@ -18,7 +18,7 @@ include(FetchContent)
 FetchContent_Declare(
   spdlog
   GIT_REPOSITORY https://github.com/gabime/spdlog.git
-  GIT_TAG tags/v1.10.0
+  GIT_TAG tags/v1.17.0
 )
 set(SPDLOG_INSTALL OFF CACHE BOOL "disable installing of spdlog.")
 FetchContent_MakeAvailable(spdlog)
@@ -30,7 +30,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Vulkan)
 FetchContent_Declare(
   glfw
   GIT_REPOSITORY https://github.com/glfw/glfw.git
-  GIT_TAG tags/3.3.7
+  GIT_TAG tags/3.4
 )
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "disable building of GLFW's documentation.")
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "disable building of GLFW's examples.")
@@ -42,7 +42,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE glfw)
 FetchContent_Declare(
   glm
   GIT_REPOSITORY https://github.com/g-truc/glm.git
-  GIT_TAG tags/0.9.9.8
+  GIT_TAG tags/1.0.3
 )
 FetchContent_MakeAvailable(glm)
 target_link_libraries(${PROJECT_NAME} PRIVATE glm)
